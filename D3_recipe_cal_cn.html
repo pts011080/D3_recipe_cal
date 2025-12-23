@@ -1,0 +1,680 @@
+<!--
+Project: Diablo Crafting Calculator (Blockly-based)
+Author: LouisT
+Copyright © 2025 LouisT
+License: MIT License
+
+This project is released under the MIT License.
+You are free to use, modify, and distribute this software,
+provided that the original copyright notice and this
+permission notice are included in all copies.
+-->
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>D3 配方消耗计算 (Blockly版)</title>
+    <!-- <script src="https://unpkg.com/blockly/blockly.min.js"></script>   --> <!-- new blockly does not have FieldMultilineInput-->
+    <script src="https://unpkg.com/blockly/blockly_compressed.js"></script>
+    <script src="https://unpkg.com/blockly/blocks_compressed.js"></script>
+    <script src="https://unpkg.com/blockly/javascript_compressed.js"></script>
+    <script src="https://unpkg.com/blockly/msg/en.js"></script>
+    <script src="https://unpkg.com/blockly@8.0.0/blockly.min.js"></script>
+
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            margin: 0; 
+            padding: 0; 
+            background: #f9f9f9; 
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+        #main-container {
+            display: flex;
+            gap: 20px;
+            padding: 20px;
+            justify-content: center;
+            align-items: flex-start;
+        }
+        #blocklyDiv { 
+            height: 600px; 
+            width: 800px; 
+            border: 1px solid #ccc; 
+            background: white; 
+        }
+        #output { 
+            width: 420px; 
+            background: white; 
+            padding: 15px; 
+            border: 1px solid #ccc; 
+            border-radius: 8px; 
+        }
+        table { border-collapse: collapse; width: 100%; margin-top: 20px; }
+        th, td { border: 1px solid #aaa; padding: 12px; text-align: center; }
+        th { background-color: #e0e0e0; }
+        button { padding: 10px 20px; font-size: 16px; margin-top: 15px; background: #4CAF50; color: white; border: none; cursor: pointer; }
+        button:hover { background: #45a049; }
+        .btn-export { background: #2196F3; }
+        .btn-export:hover { background: #0b7dda; }
+        .btn-import { background: #FF9800; }
+        .btn-import:hover { background: #e68900; }
+        #fileInput { display: none; }
+        .button-group { display: flex; gap: 10px; margin-top: 15px; flex-wrap: wrap; }
+        .button-group button { margin-top: 0; flex: 1; min-width: 120px; }
+        h2 { margin-top: 0; color: #333; }
+    </style>
+</head>
+<body>
+    <div id="main-container">
+        <div id="blocklyDiv"></div>
+        <div id="output">
+        <h2>材料总消耗</h2>
+        <table id="materialsTable">
+            <tr><th>材料</th><th>數量</th></tr>
+            <tr><td>宝石寶石</td><td id="gems">0</td></tr>
+            <tr><td>万用材料</td><td id="reusableParts">0</td></tr>
+            <tr><td>魔尘</td><td id="arcaneDust">0</td></tr>
+            <tr><td>幽隐水晶</td><td id="veiledCrystal">0</td></tr>
+            <tr><td>死亡气息</td><td id="deathsBreath">0</td></tr>
+            <tr><td>任务宝箱材料</td><td id="bountyMaterials">0</td></tr>
+            <tr><td>遗忘之魂</td><td id="forgottenSoul">0</td></tr>
+            <tr><td>洪荒灰烬</td><td id="primordialAshes">0</td></tr>
+        </table>
+        <button onclick="calculateMaterials()">重新计算</button>
+        <div class="button-group">
+            <button class="btn-export" onclick="exportWorkspace()">汇出</button>
+            <button class="btn-import" onclick="document.getElementById('fileInput').click()">汇入</button>
+        </div>
+        <input type="file" id="fileInput" accept=".xml" onchange="importWorkspace(event)">
+        <p><small>拖拉、修改或删除方块后会自动更新</small></p>
+        </div>
+    </div>
+
+    <xml id="toolbox" style="display: none">
+        <category name="动作" colour="230">
+            <block type="target_equipment"></block>
+            <block type="info_text_area"></block>
+            <block type="change_class"></block>
+            <block type="make_jewelry"></block>
+            <block type="make_and_upgrade_equip"></block>
+            <block type="recast"></block>
+            <block type="upgrade_ancient"></block>
+        </category>
+    </xml>
+
+    <script>
+        const equipmentData = {
+            Armor: {
+                Head: [
+                    ["頭盔", "Helms"], ["练气石 武僧", "SpiritStone"], ["巫毒面具 巫医", "VoodooMask"], ["秘术帽 秘术师", "WizardHat"]
+                ],
+                Shoulders: [
+                    ["肩铠", "Pauldrons"]
+                ],
+                Torso: [
+                    ["胸甲", "ChestArmor"], ["斗蓬 狩魔猎人", "Cloak"]
+                ],
+                Wrists: [
+                    ["护腕", "Bracers"]
+                ],
+                Hands: [
+                    ["手套", "Gloves"]
+                ],
+                Waist: [
+                    ["腰带", "Belts"], ["重型腰带 野蛮人", "MightyBelt"]
+                ],
+                Legs: [
+                    ["裤子", "Pants"]
+                ],
+                Feet: [
+                    ["鞋", "Boots"]
+                ],
+                OffHand: [
+                    ["盾牌", "Shield"], ["圣教军护盾 圣教军", "CrusaderShield"], ["咒物 巫医", "Mojo"], ["法珠 秘术师", "Orb"], ["箭筒 狩魔猎人", "Quiver"], ["魂棺 死灵法师", "Phylactery"]
+                ],
+                Jewelry: [
+                    ["护身符", "Amulet"], ["戒指", "Ring"]
+                ]
+            },
+            Weapons: {
+                OneHanded: [
+                    ["斧", "Axe"], ["匕首", "Dagger"], ["钉锤", "Mace"], ["矛", "Spear"], ["剑", "Sword"], ["祀刀 巫医", "CeremonialKnife"], ["拳套武器 武僧", "FistWeapon"], ["连枷 圣教军", "Flail"], ["重型武器 野蛮人", "MightyWeapon"], ["镰刀 死灵法师", "Scythe"]
+                ],
+                TwoHanded: [
+                    ["斧", "Axe2H"], ["钉锤", "Mace2H"], ["长柄武器", "Polearm"], ["法杖", "Staff"], ["剑", "Sword2H"], ["武杖 武僧", "Daibo"], ["连枷 圣教军", "Flail2H"], ["重型武器 野蛮人", "MightyWeapon2H"], ["镰刀 死灵法师", "Scythe2H"]
+                ],
+                Ranged: [
+                    ["弓", "Bow"], ["弩", "Crossbow"], ["弩枪 狩魔猎人", "HandCrossbow"], ["魔杖 秘术师", "Wand"]
+                ]
+            }
+        };
+
+        const armorData = [["头部","Head"],["护肩","Shoulders"],["身躯","Torso"],["手腕","Wrists"],["手掌","Hands"],["腰部","Waist"],["腿部","Legs"],["脚部","Feet"],["副手","OffHand"],["饰品","Jewelry"]];
+        const weaponsData = [["单手","OneHanded"],["双手","TwoHanded"],["远程","Ranged"]];
+
+        const classTitles = [['狩魔猎人', '0'], ['圣教军', '1'], ['武僧', '2'], ['野蛮人', '3'], ['法师', '4'], ['死灵法师', '5'], ['巫医', '6']];
+        const statsTitles = [['---','None'],['力量', 'Strength'], ['敏捷', 'Dexterity'], ['智力', 'Intelligence'], ['体力', 'Vitality']];
+
+        Blockly.Blocks['target_equipment'] = {
+            init: function() {
+                this.isRestoring = false;
+                this.categoryField = new Blockly.FieldDropdown([["护甲", "Armor"], ["武器", "Weapons"]], this.updateChildren.bind(this));
+                this.typeField = new Blockly.FieldDropdown([["请先选择大类", "-"]], null);
+                this.subtypeField = new Blockly.FieldDropdown([["请先选择中类", "-"]], null);
+
+                this.appendDummyInput("ROW1")
+                    .appendField("装备类型:")
+                    .appendField(this.categoryField, "CATEGORY");
+                this.appendDummyInput("ROW2")
+                    .appendField("　　中类:")
+                    .appendField(this.typeField, "TYPE");
+                this.appendDummyInput("ROW3")
+                    .appendField("　　小类:")
+                    .appendField(this.subtypeField, "SUBTYPE");
+                this.appendStatementInput("STACK")
+                    .appendField(new Blockly.FieldLabel("        "), "SPACER");
+
+                this.setInputsInline(true);
+                this.setPreviousStatement(true, null);
+                this.setNextStatement(false, null);
+                this.setColour(160);
+                this.setTooltip("选择 crafting 的目标装备类型");
+
+                this.updateChildren("Armor");
+            },
+
+            updateChildren: function(newCategory) {
+                const category = newCategory || this.getFieldValue('CATEGORY') || "Armor";
+
+                const previousType = this.getFieldValue('TYPE');
+
+                let typeOptions = [["无", "-"]];
+                if (category === "Armor") {
+                    typeOptions = armorData;
+                } else if (category === "Weapons") {
+                    typeOptions = weaponsData;
+                }
+
+                this.typeField.menuGenerator_ = typeOptions;
+
+                const values = typeOptions.map(o => o[1]);
+                const nextType = values.includes(previousType)
+                    ? previousType
+                    : typeOptions[0][1];
+
+                this.typeField.setValue(nextType);
+
+                this.updateSubtypes(nextType);
+            },
+
+            updateSubtypes: function(newType) {
+                const category = this.getFieldValue('CATEGORY') || "Armor";
+                const type = newType || this.getFieldValue('TYPE');
+                const previousSubtype = this.getFieldValue('SUBTYPE');
+
+                let subtypeOptions = [["无", "-"]];
+                if (equipmentData[category]?.[type]) {
+                    subtypeOptions = equipmentData[category][type];
+                }
+
+                this.subtypeField.menuGenerator_ = subtypeOptions;
+
+                const values = subtypeOptions.map(o => o[1]);
+                this.subtypeField.setValue(
+                    values.includes(previousSubtype)
+                        ? previousSubtype
+                        : subtypeOptions[0][1]
+                );
+            },
+
+            onchange: function(event) {
+                if (
+                    event.type === Blockly.Events.BLOCK_CHANGE &&
+                    event.element === 'field'
+                ) {
+                    if (event.name === 'CATEGORY') {
+                        this.updateChildren(event.newValue);
+                    }
+                    if (event.name === 'TYPE') {
+                        this.updateSubtypes(event.newValue);
+                    }
+                }
+            },
+
+            mutationToDom: function() {
+                const container = Blockly.utils.xml.createElement('mutation');
+                container.setAttribute('category', this.getFieldValue('CATEGORY') || 'Armor');
+                container.setAttribute('type', this.getFieldValue('TYPE') || '');
+                container.setAttribute('subtype', this.getFieldValue('SUBTYPE') || '');
+                return container;
+            },
+
+            domToMutation: function(xmlElement) {
+                Blockly.Events.disable();
+
+                const category = xmlElement.getAttribute('category') || 'Armor';
+                const type = xmlElement.getAttribute('type') || '';
+                const subtype = xmlElement.getAttribute('subtype') || '';
+
+                this.setFieldValue(category, 'CATEGORY');
+                if (type) this.setFieldValue(type, 'TYPE');
+                if (subtype) this.setFieldValue(subtype, 'SUBTYPE');
+
+                Blockly.Events.enable();
+
+                this.rebuildDropdowns_();
+            },
+
+            rebuildDropdowns_: function() {
+                const category = this.getFieldValue('CATEGORY') || 'Armor';
+                const type = this.getFieldValue('TYPE');
+                const subtype = this.getFieldValue('SUBTYPE');
+
+                this.updateChildren(category);
+
+                if (type) {
+                    this.updateSubtypes(type);
+
+                    const values = this.subtypeField.getOptions().map(o => o[1]);
+                    if (values.includes(subtype)) {
+                        this.subtypeField.setValue(subtype);
+                    }
+                }
+            },
+
+        };
+
+        Blockly.Blocks['make_jewelry'] = {
+            init: function() {
+                this.typeField = new Blockly.FieldDropdown(statsTitles, null);
+
+                this.appendDummyInput()
+                    .appendField("制作并升级首饰 ×")
+                    .appendField(new Blockly.FieldNumber(1, 1), "COUNT")
+                    .appendField("个");
+                this.appendDummyInput("ROW1")
+                    .appendField("　　数值:")
+                    .appendField(this.typeField, "STATS");
+                this.appendDummyInput()
+                    .appendField(" = ")
+                    .appendField(new Blockly.FieldTextInput('000'), "STATSVALUE");
+                this.appendStatementInput("STACK")
+                    .appendField(new Blockly.FieldLabel("        "), "SPACER");
+                
+                this.setInputsInline(true); 
+                this.setPreviousStatement(true, null);
+                this.setNextStatement(false, null);
+                this.setColour(240);
+                this.setTooltip("制作首饰并进行普通升级（消耗 1 宝石底材 + 50 万用材料/魔尘/幽隐水晶 + 25 死亡气息）");
+            }
+        };
+
+        // Blockly.Blocks['make_equip'] = {
+        //     init: function() {
+        //         this.appendDummyInput()
+        //             .appendField("制作装备 ×")
+        //             .appendField(new Blockly.FieldNumber(1, 1), "COUNT")
+        //             .appendField("个");
+        //         this.setPreviousStatement(true, null);
+        //         this.setNextStatement(true, null);
+        //         this.setColour(210);
+        //         this.setTooltip("消耗 15 万用材料 / 魔尘 / 幽隐水晶");
+        //     }
+        // };
+
+        // Blockly.Blocks['upgrade_normal'] = {
+        //     init: function() {
+        //         this.appendDummyInput()
+        //             .appendField("普通升级 ×")
+        //             .appendField(new Blockly.FieldNumber(0, 0), "TIMES")
+        //             .appendField("次");
+        //         this.setPreviousStatement(true, null);
+        //         this.setNextStatement(true, null);
+        //         this.setColour(160);
+        //         this.setTooltip("升级到传奇品质");
+        //     }
+        // };
+
+        Blockly.Blocks['make_and_upgrade_equip'] = {
+            init: function() {
+                this.typeField = new Blockly.FieldDropdown(statsTitles, null);
+
+                this.appendDummyInput()
+                    .appendField("制作并升级装备 ×")
+                    .appendField(new Blockly.FieldNumber(1, 1), "COUNT")
+                    .appendField("个");
+                this.appendDummyInput("ROW1")
+                    .appendField("　　数值:")
+                    .appendField(this.typeField, "STATS");
+                this.appendDummyInput()
+                    .appendField(" = ")
+                    .appendField(new Blockly.FieldTextInput('000'), "STATSVALUE");
+                this.appendStatementInput("STACK")
+                    .appendField(new Blockly.FieldLabel("        "), "SPACER");
+                
+                this.setInputsInline(true); 
+                this.setPreviousStatement(true, null);
+                this.setNextStatement(false, null);
+                this.setColour(60);
+                this.setTooltip("制作装备并进行普通升级（消耗 15 万用材料/魔尘/幽隐水晶 + 50 万用材料/魔尘/幽隐水晶 + 25 死亡气息）");
+            }
+        };
+
+        Blockly.Blocks['recast'] = {
+            init: function() {
+                this.typeField = new Blockly.FieldDropdown(statsTitles, null);
+
+                this.appendDummyInput()
+                    .appendField("重铸 ×")
+                    .appendField(new Blockly.FieldNumber(1, 1), "TIMES")
+                    .appendField("次");
+                this.appendDummyInput("ROW1")
+                    .appendField("　　数值:")
+                    .appendField(this.typeField, "STATS");
+                this.appendDummyInput()
+                    .appendField(" = ")
+                    .appendField(new Blockly.FieldTextInput('000'), "STATSVALUE");
+
+                this.setInputsInline(true); 
+                this.setPreviousStatement(true, null);
+                this.setNextStatement(true, null);
+                this.setColour(30);
+                this.setTooltip("消耗 任务宝箱材料 + 遗忘之魂");
+            }
+        };
+
+        Blockly.Blocks['upgrade_ancient'] = {
+            init: function() {
+                this.appendDummyInput()
+                    .appendField("升级太古 ×")
+                    .appendField(new Blockly.FieldNumber(1, 1), "TIMES")
+                    .appendField("次");
+                this.setPreviousStatement(true, null);
+                this.setNextStatement(true, null);
+                this.setColour(0);
+                this.setTooltip("消耗洪荒灰烬");
+            }
+        };
+
+        Blockly.Blocks['change_class'] = {
+            init: function() {
+                this.appendDummyInput()
+                    .appendField("职业 :")
+                    .appendField(new Blockly.FieldDropdown(classTitles), "CLASS_TITLE")
+                    .appendField("职业");
+                this.appendStatementInput("STACK")
+                    .appendField(new Blockly.FieldLabel("        "), "SPACER");
+                this.setPreviousStatement(true, null);
+                this.setNextStatement(true, null);
+                this.setColour(120);
+                this.setTooltip("换职业");
+            }
+        };
+
+        Blockly.Blocks['info_text_area'] = {
+            init: function() {
+                this.appendDummyInput()
+                    .appendField("信息:")
+                    .appendField(new Blockly.FieldMultilineInput(""), "INFOTEXT");
+                this.setPreviousStatement(true, null);
+                this.setNextStatement(true, null);
+                this.setColour(220);
+                this.setTooltip("文字资讯");
+            }
+        };
+
+        javascript.javascriptGenerator.forBlock['target_equipment'] = function(block) {
+            const cat = block.getFieldValue('CATEGORY');
+            const type = block.getFieldValue('TYPE');
+            const sub = block.getFieldValue('SUBTYPE');
+            return `// Target: ${cat} > ${type} > ${sub}\n`;
+        };
+
+        javascript.javascriptGenerator.forBlock['make_jewelry'] = function(block) {
+            var count = block.getFieldValue('COUNT');
+            return `addMaterials('make_jewelry', ${count});\naddMaterials('upgrade_normal', ${count});\n`;
+        };
+
+        javascript.javascriptGenerator.forBlock['make_and_upgrade_equip'] = function(block) {
+            var count = block.getFieldValue('COUNT');
+            return `addMaterials('make_equip', ${count});\naddMaterials('upgrade_normal', ${count});\n`;
+        };
+
+        javascript.javascriptGenerator.forBlock['recast'] = function(block) {
+            var times = block.getFieldValue('TIMES');
+            return `addMaterials('recast', ${times});\n`;
+        };
+
+        javascript.javascriptGenerator.forBlock['upgrade_ancient'] = function(block) {
+            var times = block.getFieldValue('TIMES');
+            return `addMaterials('upgrade_ancient', ${times});\n`;
+        };
+
+        javascript.javascriptGenerator.forBlock['change_class'] = function(block) {
+            var class_title = block.getFieldValue('CLASS_TITLE');
+            return `addMaterials('change_class', ${class_title});\n`;
+        };
+
+        const costs = {
+            make_jewelry: { gems: 1, reusableParts: 0, arcaneDust: 0, veiledCrystal: 0, deathsBreath: 0, bountyMaterials: 0, forgottenSoul: 0, primordialAshes: 0 },
+            make_equip:   { gems: 0, reusableParts: 15, arcaneDust: 15, veiledCrystal: 15, deathsBreath: 0, bountyMaterials: 0, forgottenSoul: 0, primordialAshes: 0 },
+            upgrade_normal: { gems: 0, reusableParts: 50, arcaneDust: 50, veiledCrystal: 50, deathsBreath: 25, bountyMaterials: 0, forgottenSoul: 0, primordialAshes: 0 },
+            recast:       { gems: 0, reusableParts: 0, arcaneDust: 0, veiledCrystal: 0, deathsBreath: 0, bountyMaterials: 5, forgottenSoul: 50, primordialAshes: 0 },
+            upgrade_ancient: { gems: 0, reusableParts: 0, arcaneDust: 0, veiledCrystal: 0, deathsBreath: 0, bountyMaterials: 0, forgottenSoul: 0, primordialAshes: 100 }
+        };
+
+        var workspace = Blockly.inject('blocklyDiv', {
+            toolbox: document.getElementById('toolbox'),
+            zoom: { controls: true, wheel: true, startScale: 1.0 },
+            trashcan: true,
+            sounds: false
+        });
+
+        function getAllBlocks(block) {
+            var blocks = [];
+            if (!block) return blocks;
+            
+            blocks.push(block);
+            
+            var inputs = block.inputList;
+            for (var i = 0; i < inputs.length; i++) {
+                var input = inputs[i];
+                if (input.connection) {
+                    var childBlock = input.connection.targetBlock();
+                    if (childBlock) {
+                        blocks = blocks.concat(getAllBlocks(childBlock));
+                    }
+                }
+            }
+            
+            var nextBlock = block.getNextBlock();
+            if (nextBlock) {
+                blocks = blocks.concat(getAllBlocks(nextBlock));
+            }
+            
+            return blocks;
+        }
+
+        function isEffectivelyEnabled(block) {
+            let current = block;
+            while (current) {
+                if (!current.isEnabled()) {
+                    return false;
+                }
+                current = current.getSurroundParent();
+            }
+            return true;
+        }
+
+        function calculateMaterials() {
+            var totals = { gems: 0, reusableParts: 0, arcaneDust: 0, veiledCrystal: 0, deathsBreath: 0, bountyMaterials: 0, forgottenSoul: 0, primordialAshes: 0 };
+
+            var addMaterials = function(action, count) {
+                var cost = costs[action];
+                if (cost) {
+                    for (var key in cost) {
+                        totals[key] += cost[key] * count;
+                    }
+                }
+            };
+
+            try {
+                var topBlocks = workspace.getTopBlocks(true);
+                var allBlocks = [];
+                
+                for (var i = 0; i < topBlocks.length; i++) {
+                    allBlocks = allBlocks.concat(getAllBlocks(topBlocks[i]));
+                }
+                
+                for (var j = 0; j < allBlocks.length; j++) {
+                    var block = allBlocks[j];
+                    if (!isEffectivelyEnabled(block)) continue;
+                    if (block.isShadow()) continue;
+                    
+                    var generator = javascript.javascriptGenerator.forBlock[block.type];
+                    if (generator) {
+                        try {
+                            var code = generator(block);
+                            if (code) {
+                                new Function('addMaterials', code)(addMaterials);
+                            }
+                        } catch (e) {
+                            console.error('Error processing block:', block.type, e);
+                        }
+                    }
+                }
+            } catch (e) {
+                console.error('Error calculating materials:', e);
+            }
+
+            document.getElementById('gems').innerText = totals.gems;
+            document.getElementById('reusableParts').innerText = totals.reusableParts;
+            document.getElementById('arcaneDust').innerText = totals.arcaneDust;
+            document.getElementById('veiledCrystal').innerText = totals.veiledCrystal;
+            document.getElementById('deathsBreath').innerText = totals.deathsBreath;
+            document.getElementById('bountyMaterials').innerText = totals.bountyMaterials;
+            document.getElementById('forgottenSoul').innerText = totals.forgottenSoul;
+            document.getElementById('primordialAshes').innerText = totals.primordialAshes;
+        }
+
+        workspace.addChangeListener(function(event) {
+            if (event.type !== Blockly.Events.UI && event.type !== Blockly.Events.VIEWPORT_CHANGE) {
+                calculateMaterials();
+            }
+        });
+
+        calculateMaterials();
+
+        function exportWorkspace() {
+            try {
+                var xml = Blockly.Xml.workspaceToDom(workspace);
+                var xmlText = Blockly.Xml.domToPrettyText(xml);
+                
+                if (!xmlText.startsWith('<?xml')) {
+                    xmlText = '<?xml version="1.0" encoding="UTF-8"?>\n' + xmlText;
+                }
+                
+                var blob = new Blob([xmlText], { type: 'application/xml;charset=utf-8' });
+                var url = URL.createObjectURL(blob);
+                var a = document.createElement('a');
+                a.href = url;
+                a.download = 'blockly_workspace_' + new Date().getTime() + '.xml';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            } catch (e) {
+                console.error('workspace 导出出错:', e);
+                alert('汇出失败：' + e.message);
+            }
+        }
+
+        function importWorkspace(event) {
+            var file = event.target.files[0];
+            if (!file) return;
+
+            var reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    var xmlText = e.target.result.trim();
+                    
+                    if (!xmlText.startsWith('<xml')) {
+                        if (xmlText.startsWith('<?xml')) {
+                            xmlText = xmlText.replace(/<\?xml[^>]*\?>\s*/, '');
+                        }
+                        if (!xmlText.startsWith('<xml')) {
+                            xmlText = '<xml>' + xmlText + '</xml>';
+                        }
+                    }
+                    
+                    var parser = new DOMParser();
+                    var xmlDoc = parser.parseFromString(xmlText, 'text/xml');
+                    
+                    var parserErrors = xmlDoc.getElementsByTagName('parsererror');
+                    if (parserErrors.length > 0) {
+                        var errorMsg = parserErrors[0].textContent || 'XML 格式错误';
+                        throw new Error(errorMsg);
+                    }
+                    
+                    var xml = xmlDoc.documentElement;
+                    
+                    if (!xml) {
+                        throw new Error('无法找到 XML 根元素');
+                    }
+                    
+                    workspace.clear();
+                    
+                    Blockly.Xml.domToWorkspace(xml, workspace);
+                    
+                    var topBlocks = workspace.getTopBlocks(true);
+                    if (topBlocks.length === 0) {
+                        console.warn('导入的 XML 文件中未找到任 Block');
+                        workspace.render();
+                    } else {
+                        console.log('导入成功', topBlocks.length, 'top-level blocks');
+                    }
+                    
+                    calculateMaterials();
+                    
+                    event.target.value = '';
+                } catch (err) {
+                    console.error('workspace 汇入出错:', err);
+                    alert('汇入失败：' + err.message);
+                    event.target.value = '';
+                }
+            };
+            reader.onerror = function() {
+                alert('读取档案失败');
+                event.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        window.addEventListener('load', () => {
+            const mainBlock = workspace.newBlock('target_equipment');
+            mainBlock.initSvg();
+            mainBlock.render();
+            // mainBlock.setMovable(false); 
+            mainBlock.moveBy(20, 20);
+        });
+        
+    </script>
+</body>
+</html>
+
+<!--
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+-->
